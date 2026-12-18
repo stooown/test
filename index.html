@@ -1,0 +1,608 @@
+
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>COIN ADVENTURE</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#10172b;color:white;
+ font-family:Arial,sans-serif;text-align:center;
+ overflow-x:hidden
+}
+header{
+ padding:18px;background:#171f3b;
+ border-bottom:3px solid #ffd447;
+}
+h1{margin:0;color:#ffd447;font-size:30px;letter-spacing:3px}
+.subtitle{color:#aab8dc;margin-top:7px}
+#menu{
+ max-width:650px;margin:25px auto;padding:25px;
+ background:#202c4e;border:3px solid #536da7;
+ border-radius:16px
+}
+button{
+ cursor:pointer;border:0;border-radius:9px;
+ padding:13px 22px;margin:6px;
+ font-weight:bold;font-size:15px;
+ background:#ffd447;color:#29233c;
+ transition:.2s
+}
+button:hover{transform:scale(1.06);filter:brightness(1.12)}
+button.blue{background:#4a8cff;color:white}
+button.red{background:#ed5262;color:white}
+button.green{background:#43d69a;color:#102d29}
+.hidden{display:none!important}
+#gameArea{
+ max-width:1050px;margin:15px auto;padding:10px
+}
+#hud{
+ display:flex;justify-content:space-around;gap:8px;
+ flex-wrap:wrap;margin-bottom:10px
+}
+.stat{
+ background:#202c4e;border:2px solid #536da7;
+ border-radius:9px;padding:10px 15px
+}
+canvas{
+ width:100%;height:auto;display:block;
+ border:4px solid #ffd447;border-radius:10px;
+ background:#7bd6fa;image-rendering:pixelated
+}
+#controls{
+ display:flex;justify-content:space-around;
+ flex-wrap:wrap;gap:12px;margin:15px 0;
+ color:#c8d5f2;font-size:13px
+}
+.panel{
+ background:#202c4e;border:2px solid #536da7;
+ border-radius:12px;padding:20px;
+ margin:15px auto;max-width:650px
+}
+.shopItem{
+ display:flex;justify-content:space-between;
+ align-items:center;gap:10px;
+ background:#2d3a60;padding:12px;
+ margin:9px 0;border-radius:9px;text-align:left
+}
+.shopItem button{white-space:nowrap}
+#message{color:#ffd447;font-weight:bold;min-height:25px}
+footer{padding:20px;color:#8292b9;font-size:12px}
+</style>
+</head>
+<body>
+
+<header>
+<h1>COIN ADVENTURE</h1>
+<div class="subtitle">Ajoyib sarguzasht boshlanmoqda!</div>
+</header>
+
+<div id="menu">
+<h2>O'YIN MENYUSI</h2>
+<p>O'yinchilar sonini tanlang:</p>
+<button onclick="startGame(1)">1 PLAYER</button>
+<button class="blue" onclick="startGame(2)">2 PLAYERS</button>
+<br>
+<button class="green" onclick="openShop()">DO'KON</button>
+<button class="blue" onclick="showHelp()">BOSHQARUV</button>
+<div id="help" class="hidden">
+<hr>
+<p>1-O'YINCHI: W A S D — yurish va sakrash</p>
+<p>2-O'YINCHI: , . va ↑ — yurish va sakrash</p>
+<p>2-o'yinchi uchun ← → tugmalari ham ishlaydi.</p>
+<p>F — 1-o'yinchi hujumi</p>
+<p>/ — 2-o'yinchi hujumi</p>
+</div>
+</div>
+
+<div id="gameArea" class="hidden">
+<div id="hud">
+ <div class="stat">🪙 Tangalar: <b id="coins">0</b></div>
+ <div class="stat">❤️ P1: <b id="hp1">3</b></div>
+ <div class="stat" id="p2stat">❤️ P2: <b id="hp2">3</b></div>
+ <div class="stat">Bosqich: <b id="level">1</b></div>
+</div>
+<canvas id="game" width="960" height="480"></canvas>
+<div id="controls">
+<div>1P: W A S D + F</div>
+<div>2P: ↑ , . + /</div>
+<div>SPACE: Pauza</div>
+</div>
+<div id="message"></div>
+<button onclick="togglePause()">PAUZA</button>
+<button class="green" onclick="openShop()">DO'KON</button>
+<button class="red" onclick="backToMenu()">MENYU</button>
+</div>
+
+<div id="shop" class="panel hidden">
+<h2>🛒 SARGUZASHT DO'KONI</h2>
+<p>Hamyon: <b id="wallet">0</b> tanga</p>
+<div id="items"></div>
+<button class="red" onclick="closeShop()">YOPISH</button>
+</div>
+
+<footer>COIN ADVENTURE © 2026 | 2D PLATFORM ADVENTURE</footer>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+let mode=1,playing=false,paused=false,shopOpen=false;
+let wallet=0,level=1,keys={};
+let camera=0,lastTime=0;
+let platforms=[],coins=[],slimes=[],goal=null;
+let particles=[];
+let messageTimer=0;
+
+const skins=[
+ {name:"Classic",price:0,color:"#e94f55"},
+ {name:"Blue Hero",price:20,color:"#368cff"},
+ {name:"Golden Hero",price:50,color:"#ffd447"},
+ {name:"Ninja",price:80,color:"#30364e"},
+ {name:"Emerald",price:120,color:"#28d49b"}
+];
+
+const weapons=[
+ {name:"Oddiy qurol",price:0,power:1},
+ {name:"Yog'och qilich",price:25,power:2},
+ {name:"Sehrli qilich",price:60,power:3},
+ {name:"Oltin qilich",price:100,power:4}
+];
+
+let ownedSkins=[0],ownedWeapons=[0];
+let selectedSkin=[0,0],selectedWeapon=[0,0];
+
+function makePlayer(x,color,id){
+ return {
+  x,y:340,vx:0,vy:0,w:30,h:38,
+  color,id,ground:false,hp:3,
+  invincible:0,attack:0,coins:0
+ };
+}
+
+let players=[];
+
+function startGame(count){
+ mode=count;
+ level=1;
+ wallet=0;
+ players=[
+  makePlayer(100,skins[selectedSkin[0]].color,0)
+ ];
+ if(count===2)
+  players.push(makePlayer(155,skins[selectedSkin[1]].color,1));
+
+ document.getElementById("menu").classList.add("hidden");
+ document.getElementById("shop").classList.add("hidden");
+ document.getElementById("gameArea").classList.remove("hidden");
+ document.getElementById("p2stat").style.display=count===2?"block":"none";
+
+ playing=true;paused=false;shopOpen=false;
+ createLevel();
+ updateHUD();
+ requestAnimationFrame(loop);
+}
+
+function createLevel(){
+ platforms=[
+  {x:0,y:425,w:600,h:55},
+  {x:650,y:425,w:450,h:55},
+  {x:1150,y:425,w:450,h:55},
+  {x:1700,y:425,w:650,h:55},
+  {x:250,y:340,w:150,h:20},
+  {x:480,y:285,w:150,h:20},
+  {x:720,y:350,w:140,h:20},
+  {x:950,y:295,w:160,h:20},
+  {x:1200,y:340,w:160,h:20},
+  {x:1450,y:275,w:150,h:20},
+  {x:1800,y:340,w:160,h:20},
+  {x:2100,y:290,w:150,h:20}
+ ];
+
+ coins=[];
+ for(let i=0;i<24;i++){
+  coins.push({
+   x:180+i*85,
+   y: i%3===0?260:i%3===1?330:380,
+   taken:false
+  });
+ }
+
+ slimes=[];
+ for(let i=0;i<8;i++){
+  slimes.push({
+   x:400+i*230,y:390,w:34,h:30,
+   vx: i%2===0?1.1:-1.1,
+   alive:true,edge:400+i*230
+  });
+ }
+
+ goal={x:2280,y:345,w:40,h:80};
+ camera=0;
+ players.forEach((p,i)=>{
+  p.x=100+i*50;p.y=340;
+  p.vx=0;p.vy=0;p.hp=3;p.invincible=0;
+  p.coins=0;
+ });
+}
+
+function showHelp(){
+ document.getElementById("help").classList.toggle("hidden");
+}
+
+function openShop(){
+ if(playing){
+  paused=true;
+  shopOpen=true;
+ }
+ document.getElementById("menu").classList.add("hidden");
+ document.getElementById("gameArea").classList.remove("hidden");
+ document.getElementById("shop").classList.remove("hidden");
+ renderShop();
+}
+
+function closeShop(){
+ document.getElementById("shop").classList.add("hidden");
+ shopOpen=false;
+ if(playing) paused=false;
+ else document.getElementById("menu").classList.remove("hidden");
+}
+
+function renderShop(){
+ document.getElementById("wallet").textContent=wallet;
+ let html="<h3>SKINLAR</h3>";
+
+ skins.forEach((s,i)=>{
+  let owned=ownedSkins.includes(i);
+  html+=`<div class="shopItem">
+  <span>${s.name} — ${s.price} 🪙</span>
+  <button onclick="skinAction(${i})">${owned?(selectedSkin[0]===i?"TANLANGAN":"TANLASH"):"SOTIB OLISH"}</button>
+  </div>`;
+ });
+
+ html+="<h3>QUROLLAR</h3>";
+
+ weapons.forEach((w,i)=>{
+  let owned=ownedWeapons.includes(i);
+  html+=`<div class="shopItem">
+  <span>${w.name} — ${w.price} 🪙</span>
+  <button onclick="weaponAction(${i})">${owned?(selectedWeapon[0]===i?"TANLANGAN":"TANLASH"):"SOTIB OLISH"}</button>
+  </div>`;
+ });
+
+ document.getElementById("items").innerHTML=html;
+}
+
+function skinAction(i){
+ if(!ownedSkins.includes(i)){
+  if(wallet<skins[i].price)return notify("Tanga yetarli emas!");
+  wallet-=skins[i].price;
+  ownedSkins.push(i);
+ }else{
+  selectedSkin[0]=i;
+  if(players[0])players[0].color=skins[i].color;
+ }
+ renderShop();updateHUD();
+}
+
+function weaponAction(i){
+ if(!ownedWeapons.includes(i)){
+  if(wallet<weapons[i].price)return notify("Tanga yetarli emas!");
+  wallet-=weapons[i].price;
+  ownedWeapons.push(i);
+ }else{
+  selectedWeapon[0]=i;
+ }
+ renderShop();updateHUD();
+}
+
+function notify(txt){
+ document.getElementById("message").textContent=txt;
+}
+
+function updateHUD(){
+ document.getElementById("coins").textContent=wallet;
+ document.getElementById("hp1").textContent=players[0]?.hp??3;
+ document.getElementById("hp2").textContent=players[1]?.hp??3;
+ document.getElementById("level").textContent=level;
+}
+
+function togglePause(){
+ if(!playing||shopOpen)return;
+ paused=!paused;
+ notify(paused?"O'YIN TO'XTATILDI":"DAVOM ETAMIZ!");
+}
+
+function backToMenu(){
+ playing=false;paused=false;shopOpen=false;
+ document.getElementById("gameArea").classList.add("hidden");
+ document.getElementById("shop").classList.add("hidden");
+ document.getElementById("menu").classList.remove("hidden");
+}
+
+document.addEventListener("keydown",e=>{
+ keys[e.key.toLowerCase()]=true;
+ if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(e.key))
+  e.preventDefault();
+ if(e.key===" " && playing && !e.repeat)togglePause();
+});
+
+document.addEventListener("keyup",e=>{
+ keys[e.key.toLowerCase()]=false;
+});
+
+function hit(a,b){
+ return a.x<b.x+b.w && a.x+a.w>b.x &&
+ a.y<b.y+b.h && a.y+a.h>b.y;
+}
+
+function movePlayer(p){
+ const left=p.id===0?keys["a"]:(keys[","]||keys["arrowleft"]);
+ const right=p.id===0?keys["d"]:(keys["."]||keys["arrowright"]);
+ const jump=p.id===0?keys["w"]:keys["arrowup"];
+ const attack=p.id===0?keys["f"]:keys["/"];
+
+ p.vx=0;
+ if(left)p.vx=-4;
+ if(right)p.vx=4;
+
+ if(jump&&p.ground){
+  p.vy=-12;
+  p.ground=false;
+ }
+
+ if(attack&&!p.attack)p.attack=18;
+ if(p.attack>0)p.attack--;
+
+ p.vy+=0.55;
+ p.x+=p.vx;
+ p.y+=p.vy;
+ p.ground=false;
+
+ for(let b of platforms){
+  if(hit(p,b)&&p.vy>=0&&p.y+p.h-p.vy<=b.y+8){
+   p.y=b.y-p.h;
+   p.vy=0;p.ground=true;
+  }
+ }
+
+ if(p.x<0)p.x=0;
+ if(p.invincible>0)p.invincible--;
+
+ if(p.y>550){
+  p.hp--;
+  p.x=100+p.id*50;
+  p.y=200;p.vy=0;p.invincible=100;
+  if(p.hp<=0){
+   p.hp=3;
+   notify("O'yinchi qayta tiklandi!");
+  }
+ }
+
+ // Tangalarni yig'ish
+ coins.forEach(c=>{
+  if(!c.taken&&hit(p,{x:c.x,y:c.y,w:20,h:20})){
+   c.taken=true;
+   wallet+=1;
+   p.coins++;
+   burst(c.x,c.y,"#ffd447");
+   updateHUD();
+  }
+ });
+
+ // Shilliqqurtlar bilan to'qnashuv
+ slimes.forEach(s=>{
+  if(!s.alive||!hit(p,s))return;
+
+  if(p.vy>0&&p.y+p.h-p.vy<=s.y+12){
+   s.alive=false;
+   p.vy=-8;
+   wallet+=5;
+   burst(s.x,s.y,"#8df06c");
+   notify("+5 TANGA! Shilliqqurt yengildi!");
+   updateHUD();
+  }else if(p.attack>0){
+   let distance=Math.abs((p.x+p.w/2)-(s.x+s.w/2));
+   if(distance<75)s.alive=false;
+  }else if(p.invincible<=0){
+   p.hp--;
+   p.invincible=100;
+   p.vy=-7;
+   if(p.hp<=0){
+    p.hp=3;p.x=100+p.id*50;p.y=200;
+   }
+   updateHUD();
+  }
+ });
+
+ if(goal&&hit(p,goal)){
+  nextLevel();
+ }
+}
+
+function nextLevel(){
+ level++;
+ wallet+=10;
+ notify("AJOYIB! YANGI BOSQICH!");
+ createLevel();
+ updateHUD();
+}
+
+function burst(x,y,color){
+ for(let i=0;i<8;i++){
+  particles.push({
+   x,y,vx:(Math.random()-.5)*6,
+   vy:(Math.random()-.5)*6,
+   life:25,color
+  });
+ }
+}
+
+function updateSlimes(){
+ slimes.forEach(s=>{
+  if(!s.alive)return;
+  s.x+=s.vx;
+  if(Math.abs(s.x-s.edge)>65)s.vx*=-1;
+ });
+}
+
+function drawBackground(){
+ let g=ctx.createLinearGradient(0,0,0,480);
+ g.addColorStop(0,"#68ccfa");
+ g.addColorStop(1,"#d1f3ff");
+ ctx.fillStyle=g;
+ ctx.fillRect(0,0,960,480);
+
+ // Quyosh
+ ctx.fillStyle="#ffe56d";
+ ctx.beginPath();ctx.arc(820,80,38,0,Math.PI*2);ctx.fill();
+
+ // Bulutlar
+ for(let i=0;i<7;i++){
+  let x=((i*180-camera*.2)%1100+1100)%1100;
+  ctx.fillStyle="rgba(255,255,255,.8)";
+  ctx.beginPath();
+  ctx.arc(x,100+i%3*35,22,0,Math.PI*2);
+  ctx.arc(x+25,90+i%3*35,27,0,Math.PI*2);
+  ctx.arc(x+50,105+i%3*35,20,0,Math.PI*2);
+  ctx.fill();
+ }
+
+ // Uzoqdagi tepaliklar
+ for(let i=0;i<8;i++){
+  let x=((i*190-camera*.35)%1200+1200)%1200;
+  ctx.fillStyle="#73c58b";
+  ctx.beginPath();
+  ctx.moveTo(x,425);ctx.lineTo(x+90,270);
+  ctx.lineTo(x+180,425);ctx.fill();
+ }
+}
+
+function drawPlatform(b){
+ ctx.fillStyle="#9b6138";
+ ctx.fillRect(b.x-camera,b.y,b.w,b.h);
+ ctx.fillStyle="#4dbb55";
+ ctx.fillRect(b.x-camera,b.y,b.w,12);
+ ctx.fillStyle="#368c42";
+ for(let x=0;x<b.w;x+=25){
+  ctx.fillRect(b.x-camera+x,b.y+12,5,5);
+ }
+}
+
+function drawCoin(c){
+ if(c.taken)return;
+ let x=c.x-camera;
+ ctx.fillStyle="#d88c00";
+ ctx.beginPath();ctx.ellipse(x+10,c.y+10,9,12,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle="#ffed57";
+ ctx.beginPath();ctx.ellipse(x+10,c.y+10,5,9,0,0,Math.PI*2);ctx.fill();
+}
+
+function drawPlayer(p){
+ let x=p.x-camera,y=p.y;
+ if(p.invincible>0&&Math.floor(p.invincible/7)%2===0)return;
+
+ // Oyoqlar
+ ctx.fillStyle="#49314c";
+ ctx.fillRect(x+4,y+29,9,9);
+ ctx.fillRect(x+19,y+29,9,9);
+
+ // Tana
+ ctx.fillStyle=p.color;
+ ctx.fillRect(x+2,y+12,26,19);
+
+ // Bosh
+ ctx.fillStyle="#ffd0a1";
+ ctx.fillRect(x+4,y,23,19);
+
+ // Soch va qalpoq
+ ctx.fillStyle=p.color;
+ ctx.fillRect(x+2,y-3,27,8);
+
+ // Ko'zlar
+ ctx.fillStyle="#222";
+ ctx.fillRect(x+19,y+6,4,5);
+
+ // Qurol
+ if(p.attack>0){
+  ctx.fillStyle="#e7e7e7";
+  ctx.fillRect(x+29,y+12,25,5);
+  ctx.fillStyle="#986034";
+  ctx.fillRect(x+28,y+9,5,12);
+ }
+}
+
+function drawSlime(s){
+ if(!s.alive)return;
+ let x=s.x-camera,y=s.y;
+ ctx.fillStyle="#54d65c";
+ ctx.beginPath();
+ ctx.arc(x+17,y+15,16,Math.PI,0);
+ ctx.lineTo(x+34,y+27);
+ ctx.lineTo(x,y+27);
+ ctx.fill();
+ ctx.fillStyle="white";
+ ctx.fillRect(x+8,y+12,6,7);
+ ctx.fillRect(x+22,y+12,6,7);
+ ctx.fillStyle="#182b24";
+ ctx.fillRect(x+10,y+14,3,4);
+ ctx.fillRect(x+24,y+14,3,4);
+}
+
+function drawGoal(){
+ let x=goal.x-camera;
+ ctx.fillStyle="#6b432c";
+ ctx.fillRect(x,goal.y,7,80);
+ ctx.fillStyle="#ffda45";
+ ctx.fillRect(x+7,goal.y+5,38,25);
+ ctx.fillStyle="#df4c69";
+ ctx.fillRect(x+7,goal.y+30,25,22);
+}
+
+function drawParticles(){
+ particles.forEach(p=>{
+  ctx.fillStyle=p.color;
+  ctx.fillRect(p.x-camera,p.y,5,5);
+ });
+ particles=particles.filter(p=>p.life-->0);
+ particles.forEach(p=>{
+  p.x+=p.vx;p.y+=p.vy;
+ });
+}
+
+function draw(){
+ ctx.save();
+ drawBackground();
+ platforms.forEach(drawPlatform);
+ coins.forEach(drawCoin);
+ slimes.forEach(drawSlime);
+ drawGoal();
+ players.forEach(drawPlayer);
+ drawParticles();
+ ctx.restore();
+}
+
+function loop(time){
+ if(!playing)return;
+ requestAnimationFrame(loop);
+
+ if(paused||shopOpen)return;
+
+ let dt=Math.min((time-lastTime)/16.67,2)||1;
+ lastTime=time;
+
+ for(let p of players)movePlayer(p);
+ updateSlimes();
+
+ let target=players.reduce((a,p)=>a+p.x/players.length,0);
+ camera=Math.max(0,Math.min(1400,target-350));
+
+ draw();
+}
+
+</script>
+</body>
+</html>
+
